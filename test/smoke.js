@@ -135,9 +135,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     ['GET /servers/{id}', `/rest/api/v1/servers/${sid0}`, (j) => j.server.id === sid0 && !!j.properties],
     ['GET /catalogs?page=0&size=1000', '/rest/api/v1/catalogs?page=0&size=1000', (j) => j.catalogs.length > 0],
     ['GET /catalogs/{id}/containers', `/rest/api/v1/catalogs/${cid}/containers`, (j) => j.patch_containers.length > 0 && !!j.patch_containers[0].bulletin],
-    ['GET patching-jobs results (BMC summary)', `/rest/api/v1/patching-jobs/${pj}/jobruns/${pr}/results`, (j) => j.results.length > 0 && j.id === pr && typeof j.analysis?.patches?.missing === 'number' && typeof j.analysis?.scanned_machines === 'number'],
+    ['GET patching-jobs results (BMC summary)', `/rest/api/v1/patching-jobs/${pj}/jobruns/${pr}/results`, (j) => j.results === undefined && j.id === pr && j.analysis?.servers?.length > 0 && typeof j.analysis?.patches?.missing === 'number' && typeof j.analysis?.scanned_machines === 'number'],
     ['GET patching-jobs results/analysis (patch_list rows)', `/rest/api/v1/patching-jobs/${pj}/jobruns/${pr}/results/analysis`, (j) => Array.isArray(j.patch_list) && j.patch_list.length <= 250 && j.total_records >= j.patch_list.length && j.patch_list.every((p) => p.patch_status === 'MISSING' && p.server?.id > 0 && ['Critical', 'High', 'Medium', 'Low', 'Info'].includes(p.severity))],
-    ['GET patching-jobs results/analysis/servers/ (trailing slash, list rows)', `/rest/api/v1/patching-jobs/${pj}/jobruns/${pr}/results/analysis/servers/`, (j) => j.servers.length > 0 && j.list.length === j.servers.length && /SUCCESS|FAILED/.test(j.list[0].status) && j.list[0].server?.id > 0],
+    ['GET patching-jobs results/analysis/servers/ (trailing slash, list rows)', `/rest/api/v1/patching-jobs/${pj}/jobruns/${pr}/results/analysis/servers/`, (j) => j.servers.length > 0 && j.list.length === j.servers.length && typeof j.list[0].has_errors === 'boolean' && j.list[0].server?.id > 0 && j.list[0].job_run_id !== pr && !!j.list[0].start_time],
     ['GET patching-jobs results/remediation (list rows)', `/rest/api/v1/patching-jobs/${pj}/jobruns/${pr}/results/remediation`, (j) => Array.isArray(j.list) && j.total_records === j.list.length],
     ['GET patching-jobs results/remediation/servers/ (list rows)', `/rest/api/v1/patching-jobs/${pj}/jobruns/${pr}/results/remediation/servers/`, (j) => Array.isArray(j.list)],
     ['GET patching-jobs events (job_run_events)', `/rest/api/v1/patching-jobs/${pj}/jobruns/${pr}/events`, (j) => j.job_run_events.length > 0 && !!j.job_run_events[0].message],
@@ -187,7 +187,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const ar = await req('POST', '/services/AssumeRoleService', { raw: soap('<assumeRole><roleName>BLAdmins</roleName></assumeRole>', sid), headers: { 'Content-Type': 'text/xml' } });
   check('SOAP AssumeRoleService', ar.status === 200);
   const ls = await cli('Server', 'listAllServers', [], sid);
-  check('BLCLI Server listAllServers', /win-web-01/.test(ls.text));
+  // server-identities.json may rename the seeded servers, so look for a name the REST API returned.
+  check('BLCLI Server listAllServers', ls.text.includes(servers.json.server_list[0].name));
   const key = await cli('NSHScriptJob', 'getDBKeyByGroupAndName', ['/Workspace/Jobs/Operations', 'Get Disk Usage - Linux'], sid);
   const dbkey = (key.text.match(/returnValue[^>]*>([^<]+)</) || [])[1];
   check('BLCLI NSHScriptJob getDBKeyByGroupAndName', /SJobModelKeyImpl/.test(dbkey || ''), dbkey);

@@ -101,6 +101,24 @@ function mockApi(req) {
     store.saveSoon();
     return { status: 200, body: { reset: true } };
   }
+  // Undoes patch remediation: the patches remediation runs installed become missing again, so the
+  // servers can be patched again. Body { servers: [name or id, ...] } limits it to those servers.
+  if (p === 'patches-reset' && req.method === 'POST') {
+    const want = Array.isArray(req.body?.servers) ? req.body.servers.map(String) : null;
+    const now = Date.now();
+    const restored = [];
+    for (const s of store.state.servers) {
+      if (want && !want.some((w) => w === String(s.id) || s.name === w || s.name.startsWith(`${w}.`))) continue;
+      const ids = rest.remediatedPatchIds(s.id, s.patches_reset_at || 0);
+      if (!ids.size) continue;
+      const cur = store.state.missing[s.id] || [];
+      store.state.missing[s.id] = [...cur, ...[...ids].filter((id) => !cur.includes(id))];
+      s.patches_reset_at = now;
+      restored.push({ server: s.name, missing: store.state.missing[s.id].length, restored: ids.size });
+    }
+    store.saveSoon();
+    return { status: 200, body: { restored } };
+  }
   if (p === 'reset' && req.method === 'POST') { store.reset(); seedHistory(); return { status: 200, body: { reset: true } }; }
   if (p === 'routes') return { status: 200, body: { rest: rest.listRoutes(), blcli: soap.listCommands() } };
   if (p === 'sessions') return { status: 200, body: { sessions: [...store.sessions.values()].map((s) => ({ user: s.user, role: s.role, created: iso(s.created), expires: iso(s.expires), id: `${s.id.slice(0, 8)}...` })) } };
@@ -252,7 +270,10 @@ function isOurTunnel(st) {
   try {
     cmd = process.platform === 'win32'
       ? execFileSync('powershell.exe', ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${Number(st.pid)}").CommandLine`], { encoding: 'utf8', windowsHide: true })
-      : fs.readFileSync(`/proc/${Number(st.pid)}/cmdline`, 'utf8').replace(/\0/g, ' ');
+      : fs.existsSync('/proc/self/cmdline')
+        ? fs.readFileSync(`/proc/${Number(st.pid)}/cmdline`, 'utf8').replace(/\0/g, ' ')
+        // macOS (and other systems without /proc): ask ps for the full command line.
+        : execFileSync('ps', ['-ww', '-o', 'command=', '-p', String(Number(st.pid))], { encoding: 'utf8' });
   } catch { return false; }
   return /cloudflared/i.test(cmd) && (st.mode === 'named' ? /--token/.test(cmd) : cmd.includes(`--url ${st.target}`));
 }

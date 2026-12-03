@@ -354,7 +354,7 @@ pages.callbacks = async () => {
     <div class="scroll"><table id="cbT"></table></div></div>`;
   const draw = () => {
     $('#cbT').innerHTML = `<tr><th>Time</th><th>Event</th><th>Job</th><th>Run</th><th>progressStatus</th><th>Sent to</th><th>Result</th><th></th></tr>${callbacks.slice().reverse().map((e) => `
-      <tr class="click" onclick="openCb(${e.id})"><td>${fmt(e.time)}</td><td>${esc(e.event)}</td><td>${esc(e.job_name)}</td><td class="mono">${e.run_id}</td><td>${esc(e.payload.progressStatus)}</td>
+      <tr class="click" onclick="openCb(${e.id})"><td>${fmt(e.time)}</td><td>${esc(e.event)}</td><td>${esc(e.job_name)}</td><td class="mono">${e.run_id}</td><td>${esc(progressOf(e.payload))}</td>
       <td class="mono">${esc(e.sent_to.split('?')[0])}</td><td>${st(cbState(e)).replace(/>[^<]*</, `>${e.status === null ? 'sending…' : esc(e.status || e.error)}${e.attempts > 1 ? ` (${e.attempts} tries)` : ''}<`)}</td>
       <td><button class="btn" onclick="event.stopPropagation();resendCb(${e.id})">Resend</button></td></tr>`).join('') || '<tr><td colspan="8" class="sub">No callbacks yet. Save a catalog schedule in HAC, or run a catalog update for a catalog HAC has a schedule on.</td></tr>'}`;
   };
@@ -362,6 +362,8 @@ pages.callbacks = async () => {
   draw();
   timer = setInterval(() => { if (location.hash.startsWith('#callbacks')) draw(); }, 1500);
 };
+// Notification payloads are an array of runs; progressStatus is { id, name } or (old form) a string.
+const progressOf = (p) => { const x = Array.isArray(p) ? p[0] : p; const v = x?.progressStatus; return v && typeof v === 'object' ? v.name : v || ''; };
 window.openCb = (id) => {
   const e = callbacks.find((x) => x.id === id);
   const pretty = (s) => { try { return JSON.stringify(JSON.parse(s), null, 2); } catch { return s; } };
@@ -416,7 +418,7 @@ pages.settings = async () => {
       <label>Send job callbacks</label><label><input type="checkbox" id="sNotify" ${s.notifications_enabled !== false ? 'checked' : ''}> POST to HAC's notification_url when runs start and finish</label>
       <label>Connector URL</label><input id="sConn" value="${esc(s.connector_url || '')}" placeholder="https://localhost:8443">
       <label>Update catalog on schedule save</label><label><input type="checkbox" id="sUpd" ${s.update_on_schedule_save ? 'checked' : ''}> run a catalog update when HAC saves a schedule</label>
-      <span></span><div class="row"><button class="btn primary" id="sSave">Save</button><button class="btn" id="sCompl">Undo compliance remediation</button><button class="btn danger" id="sReset">Reset all data</button></div>
+      <span></span><div class="row"><button class="btn primary" id="sSave">Save</button><button class="btn" id="sCompl">Undo compliance remediation</button><button class="btn" id="sPatch">Undo patch remediation</button><button class="btn danger" id="sReset">Reset all data</button></div>
     </div></div>
     <div class="grid2"><div class="panel"><div class="panel-head"><h2>REST endpoints (${routes.rest.length})</h2></div><div class="scroll" style="max-height:360px"><pre class="code" style="border:0;max-height:none">${esc(routes.rest.join('\n'))}</pre></div></div>
     <div class="panel"><div class="panel-head"><h2>BLCLI commands (${routes.blcli.length})</h2></div><div class="scroll" style="max-height:360px"><pre class="code" style="border:0;max-height:none">${esc(routes.blcli.map((x) => x.replace('.', ' ')).join('\n'))}</pre></div></div></div>`;
@@ -427,6 +429,7 @@ pages.settings = async () => {
     toast('Settings saved');
   };
   $('#sCompl').onclick = async () => { await mock('POST', 'compliance-reset'); toast('The next compliance scan finds non-compliant rules again'); };
+  $('#sPatch').onclick = async () => { const r = await mock('POST', 'patches-reset'); toast(r.restored?.length ? `Patches missing again on ${r.restored.length} server(s); the next scan finds them` : 'No remediated patches to undo'); };
   $('#sReset').onclick = async () => { if (!confirm('Reset all servers, catalogs, jobs and runs to the seeded state?')) return; await mock('POST', 'reset'); SID = null; toast('Data reset'); go('dashboard'); };
 };
 
